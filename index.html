@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SomeSights Walk</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;600&display=swap">
+<style>
+/* VOICE: a friendly neighbourhood dare, short and plain.
+   IDEA: a walking card handed to you at the door: where to, how far, how much to tell.
+   PICTURE: the live map, full height, with the route drawn in ink.
+   COLOUR and TYPE: warm paper, near-black ink, ultramarine route, marigold mystery pin; Archivo + Inter.
+   LAYOUT: settings column beside the map; on phones the map first, card below. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbf8f2,#15171c);--panel:light-dark(#ffffff,#1d2027);--ink:light-dark(#17181c,#eef0f4);
+  --muted:light-dark(#5b5f69,#a3a9b5);--line:light-dark(#e4dfd4,#2e333d);--accent:light-dark(#2337c6,#8b9bff);
+  --accent-ink:#fff;--gold:#f4b400;--soft:light-dark(#eef0ff,#262c4a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+.app{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);height:100vh}
+.panel{overflow-y:auto;border-right:1px solid var(--line);background:var(--panel);padding:22px 22px 28px}
+.brand h1{font-size:34px;font-weight:800;letter-spacing:-.01em}
+.brand p{margin:6px 0 0;color:var(--muted)}
+.brand a{color:var(--accent)}
+.grp{border:0;margin:20px 0 0;padding:0}
+.grp>legend,.lbl{font-weight:600;font-size:15px;margin-bottom:8px;padding:0;display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hint{color:var(--muted);font-size:14px;margin:6px 0 0}
+button,.btn{font:600 15px/1 Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+button:hover,.btn:hover{border-color:var(--accent)}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button[disabled]{opacity:.55;cursor:default}
+.go{width:100%;margin-top:22px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-size:17px;min-height:52px}
+input[type=text]{font:16px Inter,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);flex:1}
+.dist{display:flex;align-items:baseline;justify-content:space-between}
+.dist output{font:800 28px Archivo,sans-serif;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--accent);height:32px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg label{flex:1;text-align:center;min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;padding:4px 8px;line-height:1.2}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:-3px}
+.cats{display:grid;gap:2px}
+.cat{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer;border-radius:8px;padding:0 6px}
+.cat:hover{background:var(--soft)}
+.cat input{width:20px;height:20px;accent-color:var(--accent)}
+.cat .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.cat .n{margin-left:auto;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.links{display:flex;gap:14px;font-size:14px;margin-top:4px}
+.links button{min-height:32px;padding:0;border:0;background:none;color:var(--accent);text-decoration:underline}
+.small{font-size:14px}
+.hits{display:grid;gap:4px;margin-top:6px}
+.hit{justify-content:flex-start;text-align:left;min-height:44px;padding:6px 12px;line-height:1.25;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.hit small{color:var(--muted);font-weight:400;font-size:13px}
+.hit.on{border-color:var(--accent);background:var(--soft)}
+.hit.more{color:var(--accent);flex-direction:row}
+#map{height:100%;background:var(--line)}
+.tiles-dark{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+.status{margin-top:14px;font-size:14px;color:var(--muted);min-height:1.5em}
+.status.err{color:light-dark(#b3261e,#ff8a80)}
+.card{margin-top:18px;border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--bg)}
+.card .kicker{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.card h2{font-size:26px;margin:6px 0 10px}
+.stats{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 12px}
+.stats b{display:block;font:800 22px Archivo,sans-serif;white-space:nowrap}
+.stats span{font-size:13px;color:var(--muted)}
+.card p{margin:0 0 10px;overflow-wrap:anywhere}
+.card a{color:var(--accent)}
+.pics{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:4px 0 12px}
+.pics img{height:150px;width:auto;border-radius:8px;scroll-snap-align:start;flex:none;background:var(--line)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.acts .primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.note{font-size:13px;color:var(--muted);margin-top:10px}
+.credits{font-size:12px;color:var(--muted);margin-top:26px;line-height:1.5}
+.credits a{color:inherit}
+.pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+  border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);font:800 18px Archivo,sans-serif;color:#17181c}
+.pin i{transform:rotate(45deg);font-style:normal}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+.home{width:20px;height:20px;border-radius:5px;background:var(--ink);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+@media (prefers-reduced-motion:no-preference){.card{animation:rise .35s ease-out}@keyframes rise{from{opacity:0;transform:translateY(8px)}}}
+@media (max-width:760px){
+  .app{grid-template-columns:1fr;grid-template-rows:52vh auto;height:auto}
+  #map{grid-row:1;height:52vh;position:sticky;top:0;z-index:1}
+  .panel{grid-row:2;border-right:0;overflow:visible;position:relative;z-index:2;border-top:1px solid var(--line)}
+  .brand h1{font-size:28px}
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <aside class="panel">
+    <div class="brand">
+      <h1>SomeSights Walk</h1>
+      <p>Pick a distance and the kinds of places you like. You get a round trip to one of them, chosen at random from the <a href="https://bit.ly/somesights" target="_blank" rel="noopener">Somerville Sights map</a>.</p>
+    </div>
+
+    <fieldset class="grp">
+      <legend>Start from</legend>
+      <p class="hint" style="margin:0 0 10px">Click your starting point on the map, or:</p>
+      <ul class="hint" style="margin:0 0 10px;padding-left:20px">
+        <li>use your current location, or</li>
+        <li>search for a place on the Somerville Sights map or a Somerville address.</li>
+      </ul>
+      <button type="button" id="locate">Use my location</button>
+      <form class="row" id="searchForm" style="margin-top:8px">
+        <input type="text" id="search" placeholder="A Somerville address or place" autocomplete="off" aria-label="Search for a starting point">
+        <button type="submit">Find</button>
+      </form>
+      <div class="hits" id="hits"></div>
+      <p class="small" style="margin:10px 0 0">Starting at: <b id="startLabel">not set yet</b></p>
+    </fieldset>
+
+    <fieldset class="grp">
+      <legend class="dist"><span>Round trip</span> <output id="distOut" for="dist">2 mi</output></legend>
+      <input type="range" id="dist" min="0.5" max="8" step="0.25" value="2" aria-label="Round trip distance">
+      <div class="seg" style="margin-top:6px" role="radiogroup" aria-label="Units">
+        <label><input type="radio" name="unit" value="mi" checked>Miles</label>
+        <label><input type="radio" name="unit" value="km">Kilometres</label>
+      </div>
+    </fieldset>
+
+    <fieldset class="grp">
+      <legend>Kinds of places</legend>
+      <div class="cats" id="cats"></div>
+      <div class="links"><button type="button" id="all">Select all</button><button type="button" id="none">Clear</button></div>
+      <label class="cat small" style="margin-top:4px"><input type="checkbox" id="gone">Include places that are gone (GONE, REMOVED, etc.)</label>
+    </fieldset>
+
+    <fieldset class="grp">
+      <legend>How much to tell me</legend>
+      <div class="seg" role="radiogroup" aria-label="Reveal">
+        <label><input type="radio" name="mode" value="full" checked>Everything</label>
+        <label><input type="radio" name="mode" value="cat">Category only</label>
+        <label><input type="radio" name="mode" value="mystery">Mystery</label>
+      </div>
+      <p class="hint" id="modeHint"></p>
+    </fieldset>
+
+    <fieldset class="grp">
+      <legend>Way back</legend>
+      <div class="seg" role="radiogroup" aria-label="Way back">
+        <label><input type="radio" name="back" value="alt" checked>A different way if there is one</label>
+        <label><input type="radio" name="back" value="same">The same way</label>
+      </div>
+    </fieldset>
+
+    <button type="button" class="go" id="go">Find me a walk</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div id="result"></div>
+
+    <p class="credits">Places from the <a href="https://bit.ly/somesights" target="_blank" rel="noopener">Somerville Sights</a> map (Google My Maps), saved <span id="nPlaces"></span>.
+      Walking routes from <a href="https://routing.openstreetmap.de/" target="_blank" rel="noopener">FOSSGIS OSRM</a>; search by <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>.
+      Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</p>
+    <p class="credits" style="margin-top:8px">Privacy: your location is used only in your browser. Your starting point is sent to the routing service to plan the walk, and anything you type in the search box is sent to Nominatim. Nothing is sent to or stored by this site; your settings are saved only in your own browser.</p>
+  </aside>
+  <div id="map" aria-label="Map"></div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="places.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const DATA = window.SIGHTS || {categories: [], places: []};
+const COLORS = ['#7b3fa0', '#0288d1', '#0f9d58', '#c2185b', '#e65100', '#5d4037', '#00897b', '#6d6875'];
+const OSRM = 'https://routing.openstreetmap.de/routed-foot';
+const MI = 1609.344, ARRIVE_M = 40, TOL = 0.12;
+const HINTS = {
+  full: 'You see the place, its description and photos before you set out.',
+  cat: 'You know what kind of place it is, but not which one, until you arrive.',
+  mystery: 'Just a pin and a route. It reveals itself when you get there.'
+};
+
+// ---------- saved settings ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sightswalk.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('sightswalk.' + k, JSON.stringify(v)); } catch {} }
+};
+let start = store.get('start', null);            // {lat, lng, label}
+let recent = store.get('recent', []);            // indices of recent destinations
+let walk = null;                                 // current walk
+let watchId = null;
+
+// ---------- map ----------
+const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
+const map = L.map('map', {zoomControl: true}).setView([42.3934, -71.1055], 14);
+// OpenStreetMap's tile servers refuse pages opened from disk (they send no Referer),
+// so a page opened as a file uses Esri's street map instead.
+const fromDisk = location.protocol === 'file:';
+L.tileLayer(fromDisk
+  ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+  : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, className: dark ? 'tiles-dark' : '',
+  attribution: fromDisk
+    ? 'Tiles © <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, © OpenStreetMap contributors'
+    : '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let startMarker = null, meMarker = null;
+const icon = (cls, html = '', size = 20) => L.divIcon({className: '', html: `<div class="${cls}">${html}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2]});
+const pinIcon = (color, glyph) => L.divIcon({className: '', html: `<div class="pin" style="background:${color}"><i>${glyph}</i></div>`, iconSize: [34, 34], iconAnchor: [17, 40]});
+
+function setStart(lat, lng, label) {
+  start = {lat, lng, label: label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`};
+  store.set('start', start);
+  $('startLabel').textContent = start.label;
+  if (!startMarker) {
+    startMarker = L.marker([lat, lng], {icon: icon('home'), draggable: true, title: 'Start (drag to move)'}).addTo(map);
+    startMarker.on('dragend', e => { const p = e.target.getLatLng(); setStart(p.lat, p.lng); });
+  } else startMarker.setLatLng([lat, lng]);
+}
+map.on('click', e => { setStart(e.latlng.lat, e.latlng.lng); clearWalk(); });
+if (start) { setStart(start.lat, start.lng, start.label); map.setView([start.lat, start.lng], 14); }
+
+$('locate').onclick = () => {
+  if (!navigator.geolocation) return say('This browser cannot share your location. Click the map instead.', true);
+  say('Finding you…');
+  navigator.geolocation.getCurrentPosition(
+    p => { setStart(p.coords.latitude, p.coords.longitude, 'My location'); map.setView([start.lat, start.lng], 15); say(''); clearWalk(); },
+    e => say('Could not get your location (' + e.message + '). Click the map or search instead.', true),
+    {enableHighAccuracy: true, timeout: 15000}
+  );
+};
+// Search: places on the Somerville Sights map first, then streets and addresses inside Somerville.
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const SOMERVILLE = '-71.14,42.42,-71.07,42.37';   // west,north,east,south, a little beyond the city line
+function findPlaces(q) {
+  const nq = norm(q), words = nq.split(' ').filter(Boolean);
+  if (!words.length) return [];
+  return DATA.places.map((p, i) => {
+    const n = norm(p.n).replace(/^(dog )?(gone|removed|demolished|extinct|missing|deflagged|de fairyed|replaced|repainted|remnants|not there) /, '');
+    let s = n === nq ? 100 : n.startsWith(nq) ? 80 : n.includes(nq) ? 60
+      : words.every(w => n.includes(w)) ? 40 : words.every(w => norm(p.t.join(' ')).includes(w)) ? 10 : 0;
+    if (s && p.g) s -= 5;
+    return {p, i, s};
+  }).filter(o => o.s).sort((a, b) => b.s - a.s || a.p.n.length - b.p.n.length);
+}
+function useHit(lat, lng, label) {
+  setStart(lat, lng, label); map.setView([lat, lng], 16); say(''); clearWalk();
+}
+function showHits(items, selected) {
+  const box = $('hits'); box.replaceChildren();
+  items.forEach(h => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'hit' + (h === selected ? ' on' : '');
+    const t = document.createElement('span'); t.textContent = h.label;
+    const s = document.createElement('small'); s.textContent = h.sub;
+    b.append(t, s);
+    b.onclick = () => { useHit(h.lat, h.lng, h.label); box.querySelectorAll('.hit').forEach(x => x.classList.toggle('on', x === b)); };
+    box.append(b);
+  });
+}
+// Streets and addresses from Nominatim, kept only if they are in the City of Somerville.
+async function searchStreets(q) {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&bounded=1&viewbox=${SOMERVILLE}&q=` + encodeURIComponent(q);
+  const r = await (await fetch(url, {headers: {'Accept-Language': 'en'}})).json();
+  const kept = [];
+  for (const x of r) {
+    if (!x.address || ![x.address.city, x.address.town, x.address.municipality].includes('Somerville')) continue;
+    // OpenStreetMap often has a square or building twice (as a point and an outline): keep one.
+    if (kept.some(k => k.name === x.name && hav(+k.lat, +k.lon, +x.lat, +x.lon) < 200)) continue;
+    kept.push(x);
+  }
+  return kept.slice(0, 4).map(x => {
+    const a = x.address;
+    const street = [a.house_number, a.road].filter(Boolean).join(' ');
+    return {lat: +x.lat, lng: +x.lon, label: x.name || street || x.display_name.split(',')[0],
+      sub: 'Address' + (a.neighbourhood || a.suburb ? ' · ' + (a.neighbourhood || a.suburb) : '') + (x.name && street ? ' · ' + street : '')};
+  });
+}
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('search').value.trim();
+  if (!q) return;
+  say('Searching…');
+  const found = findPlaces(q).slice(0, 8);
+  const toHit = o => ({lat: o.p.la, lng: o.p.lo, label: o.p.n, sub: DATA.categories[o.p.c].name + (o.s < 40 ? ' · mentioned in its description' : '')});
+  const named = found.filter(o => o.s >= 40).map(toHit), mentioned = found.filter(o => o.s < 40).slice(0, 3).map(toHit);
+  let streets = [], failed = false;
+  try { streets = await searchStreets(q); } catch { failed = true; }
+  // Order: places whose name matches, then Somerville addresses, then places that only mention the words.
+  const all = named.concat(streets, mentioned);
+  if (!all.length) return say(failed && fromDisk ? 'Address search may not work when the page is opened from disk. Click the map instead.'
+    : failed ? 'Address search failed. Check your connection, or click the map.' : 'Nothing in Somerville matches that. Try a street address, or click the map.', true);
+  // Go straight to a clear winner: an exact place name, the only place match, or else the first address.
+  const exact = found[0] && found[0].s >= 100;
+  const pick = exact || named.length === 1 ? named[0] : !named.length ? (streets[0] || null) : null;
+  showHits(all.length > 1 ? all : [], pick);
+  if (pick) useHit(pick.lat, pick.lng, pick.label);
+  else say(all.length === 1 ? '' : 'Several matches. Pick one.');
+  if (!pick && all.length === 1) useHit(all[0].lat, all[0].lng, all[0].label);
+};
+
+// ---------- settings ----------
+const unit = () => document.querySelector('input[name=unit]:checked').value;
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+const fmt = m => unit() === 'mi' ? (m / MI).toFixed(m < 1600 ? 2 : 1) + ' mi' : (m / 1000).toFixed(1) + ' km';
+const targetM = () => +$('dist').value * (unit() === 'mi' ? MI : 1000);
+function showDist() { $('distOut').textContent = $('dist').value + (unit() === 'mi' ? ' mi' : ' km'); }
+
+const savedCats = store.get('cats', null);
+$('cats').innerHTML = DATA.categories.map((c, i) => {
+  const on = savedCats ? savedCats.includes(c.name) : true;
+  return `<label class="cat"><input type="checkbox" value="${i}" ${on ? 'checked' : ''}><span class="dot" style="background:${COLORS[i % COLORS.length]}"></span><span class="nm"></span><span class="n">${c.count}</span></label>`;
+}).join('');
+[...$('cats').querySelectorAll('.nm')].forEach((el, i) => el.textContent = DATA.categories[i].name);
+$('nPlaces').textContent = `${DATA.places.length} places`;
+const catBoxes = () => [...$('cats').querySelectorAll('input')];
+const saveCats = () => store.set('cats', catBoxes().filter(b => b.checked).map(b => DATA.categories[b.value].name));
+$('cats').onchange = saveCats;
+$('all').onclick = () => { catBoxes().forEach(b => b.checked = true); saveCats(); };
+$('none').onclick = () => { catBoxes().forEach(b => b.checked = false); saveCats(); };
+
+const radios = (name, v) => document.querySelectorAll(`input[name=${name}]`).forEach(r => r.checked = r.value === v);
+radios('unit', store.get('unit', 'mi')); radios('mode', store.get('mode', 'full')); radios('back', store.get('back', 'alt'));
+$('dist').value = store.get('dist', 2); $('gone').checked = store.get('gone', false);
+showDist(); $('modeHint').textContent = HINTS[mode()];
+$('dist').oninput = () => { showDist(); store.set('dist', +$('dist').value); };
+document.querySelectorAll('input[name=unit]').forEach(r => r.onchange = () => {
+  store.set('unit', unit());
+  $('dist').max = unit() === 'mi' ? 8 : 13;
+  showDist(); if (walk) renderCard();
+});
+$('dist').max = unit() === 'mi' ? 8 : 13;
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { store.set('mode', mode()); $('modeHint').textContent = HINTS[mode()]; if (walk) { walk.revealed = mode() === 'full'; drawWalk(false); renderCard(); } });
+document.querySelectorAll('input[name=back]').forEach(r => r.onchange = () => store.set('back', document.querySelector('input[name=back]:checked').value));
+$('gone').onchange = () => store.set('gone', $('gone').checked);
+
+// ---------- helpers ----------
+function say(msg, err) { $('status').textContent = msg; $('status').className = 'status' + (err ? ' err' : ''); }
+function hav(a, b, c, d) {
+  const R = 6371000, r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r;
+  const h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (j.code && j.code !== 'Ok') throw new Error(j.message || j.code);
+  return j;
+}
+const ll = p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`;
+
+// ---------- choosing a walk ----------
+$('go').onclick = findWalk;
+async function findWalk() {
+  if (!start) return say('Set a starting point first: use your location, search, or click the map.', true);
+  const cats = new Set(catBoxes().filter(b => b.checked).map(b => +b.value));
+  if (!cats.size) return say('Tick at least one kind of place.', true);
+  const half = targetM() / 2;
+  const pool = DATA.places.map((p, i) => ({p, i, d: hav(start.lat, start.lng, p.la, p.lo)}))
+    .filter(o => cats.has(o.p.c) && ($('gone').checked || !o.p.g));
+  if (!pool.length) return say('No places in those categories.', true);
+  // Walking paths run about 1.1 to 1.5 times the straight-line distance in a street grid.
+  let cand = pool.filter(o => o.d >= half / 1.7 && o.d <= half * 1.02);
+  if (!cand.length) {
+    const near = pool.reduce((a, b) => Math.abs(b.d - half / 1.25) < Math.abs(a.d - half / 1.25) ? b : a);
+    cand = [near];
+  }
+  const fresh = shuffle(cand.filter(o => !recent.includes(o.i))), stale = shuffle(cand.filter(o => recent.includes(o.i)));
+  cand = fresh.concat(stale).slice(0, 90);
+  $('go').disabled = true; say('Measuring walking distances…');
+  try {
+    const coords = [ll(start)].concat(cand.map(o => `${o.p.lo},${o.p.la}`)).join(';');
+    const t = await getJSON(`${OSRM}/table/v1/foot/${coords}?sources=0&annotations=distance,duration`);
+    cand.forEach((o, k) => { o.w = t.distances[0][k + 1]; });
+    const usable = cand.filter(o => o.w != null);
+    if (!usable.length) throw new Error('no walking route found from here');
+    const good = usable.filter(o => Math.abs(o.w - half) <= TOL * half);
+    const pick = good.length ? (good.find(o => !recent.includes(o.i)) || good[0])
+      : usable.reduce((a, b) => Math.abs(b.w - half) < Math.abs(a.w - half) ? b : a);
+    say('Drawing the route…');
+    await buildWalk(pick, !good.length);
+    say('');
+  } catch (e) {
+    say('Could not plan a walk: ' + e.message + '. Try again in a moment.', true);
+  } finally { $('go').disabled = false; }
+}
+
+async function buildWalk(o, approx) {
+  const dest = {lat: o.p.la, lng: o.p.lo};
+  const wantAlt = document.querySelector('input[name=back]:checked').value === 'alt';
+  const r = await getJSON(`${OSRM}/route/v1/foot/${ll(start)};${ll(dest)}?overview=full&geometries=geojson&alternatives=${wantAlt ? 3 : 'false'}`);
+  const out = r.routes[0];
+  let back = out, altBack = false;
+  if (wantAlt && r.routes.length > 1) {
+    const alt = r.routes.slice(1).find(a => a.distance <= out.distance * 1.35);
+    if (alt) { back = alt; altBack = true; }
+  }
+  recent = [o.i].concat(recent.filter(i => i !== o.i)).slice(0, 25);
+  store.set('recent', recent);
+  stopWalking();
+  walk = {i: o.i, p: o.p, dest, out, back, altBack, approx, revealed: mode() === 'full', arrived: false};
+  drawWalk(true); renderCard();
+  if (innerWidth <= 760) $('map').scrollIntoView({behavior: 'smooth'});
+}
+
+function clearWalk() { walk = null; layer.clearLayers(); $('result').innerHTML = ''; stopWalking(); }
+
+function drawWalk(fit) {
+  layer.clearLayers();
+  const ink = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2337c6';
+  const toLL = g => g.coordinates.map(c => [c[1], c[0]]);
+  const outLine = L.polyline(toLL(walk.out.geometry), {color: ink, weight: 6, opacity: .9}).addTo(layer);
+  if (walk.altBack) L.polyline(toLL(walk.back.geometry), {color: ink, weight: 4, opacity: .7, dashArray: '2 10', lineCap: 'round'}).addTo(layer);
+  const shown = walk.revealed;
+  const color = mode() === 'mystery' && !shown ? '#f4b400' : COLORS[walk.p.c % COLORS.length];
+  const cat = DATA.categories[walk.p.c].name;
+  const label = shown ? walk.p.n : mode() === 'cat' ? cat : 'Destination';
+  const m = L.marker([walk.dest.lat, walk.dest.lng], {icon: pinIcon(color, shown ? '★' : '?'), title: label}).addTo(layer);
+  const txt = s => Object.assign(document.createElement('span'), {textContent: s});
+  if (shown && mode() !== 'full') m.bindTooltip(txt(walk.p.n), {permanent: true, direction: 'top', offset: [0, -40]});
+  else if (shown) m.bindTooltip(txt(walk.p.n));
+  else if (mode() === 'cat') m.bindTooltip(txt(cat), {permanent: true, direction: 'top', offset: [0, -40]});
+  if (fit) map.fitBounds(outLine.getBounds().extend([start.lat, start.lng]), {padding: [40, 40]});
+}
+
+// ---------- the card ----------
+function linkify(el, text) {
+  const re = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    el.append(text.slice(last, m.index));
+    const a = document.createElement('a');
+    a.href = m[1]; a.textContent = m[1].replace(/^https?:\/\/(www\.)?/, '').slice(0, 48) + (m[1].length > 56 ? '…' : '');
+    a.target = '_blank'; a.rel = 'noopener';
+    el.append(a); last = re.lastIndex;
+  }
+  el.append(text.slice(last));
+}
+function renderCard() {
+  const w = walk, cat = DATA.categories[w.p.c].name, md = mode(), shown = w.revealed;
+  const total = w.out.distance + w.back.distance, mins = Math.round((w.out.duration + w.back.duration) / 60);
+  const card = document.createElement('div'); card.className = 'card';
+  const kick = document.createElement('div'); kick.className = 'kicker';
+  kick.innerHTML = `<span class="dot" style="width:10px;height:10px;border-radius:50%;background:${md === 'mystery' && !shown ? '#f4b400' : COLORS[w.p.c % COLORS.length]}"></span><span></span>`;
+  kick.lastChild.textContent = w.arrived ? 'You made it' : (shown || md === 'cat') ? cat : 'Mystery destination';
+  const h = document.createElement('h2');
+  h.textContent = shown ? w.p.n : md === 'cat' ? `Somewhere in ${cat}` : 'Somewhere out there';
+  const st = document.createElement('div'); st.className = 'stats';
+  st.innerHTML = `<div><b>${fmt(total)}</b><span>round trip</span></div><div><b>${mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min'}</b><span>walking</span></div><div><b>${fmt(w.out.distance)}</b><span>each way</span></div>`;
+  card.append(kick, h, st);
+  if (w.approx) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Nothing matched your distance closely, so this is the nearest fit.'; card.append(n); }
+  if (shown) {
+    if (w.p.ph) {
+      const pics = document.createElement('div'); pics.className = 'pics';
+      const im = new Image(); im.alt = w.p.n; im.src = w.p.ph; im.onerror = () => pics.remove();
+      pics.append(im); card.append(pics);
+    }
+    w.p.t.slice(0, 8).forEach(t => { const p = document.createElement('p'); linkify(p, t); card.append(p); });
+    const more = document.createElement('p'); more.className = 'note';
+    more.innerHTML = 'More photos on the <a href="https://bit.ly/somesights" target="_blank" rel="noopener">Somerville Sights map</a>.';
+    card.append(more);
+    if (w.p.g) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'The map marks this one as gone, so there may be nothing left to see.'; card.append(n); }
+  }
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; if (cls) b.className = cls; acts.append(b); return b; };
+  btn(watchId == null ? 'Start walking' : 'Stop tracking', () => watchId == null ? startWalking() : stopWalking(), 'primary');
+  btn('Another place', findWalk);
+  // Peek shows the place in Category only and Mystery modes; press again to hide it.
+  if (md !== 'full' && !w.arrived) btn(shown ? 'Hide again' : 'Peek', () => { w.revealed = !w.revealed; drawWalk(false); renderCard(); });
+  const g = document.createElement('a'); g.className = 'btn'; g.target = '_blank'; g.rel = 'noopener'; g.textContent = 'Open in Google Maps';
+  g.href = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${w.dest.lat},${w.dest.lng}&travelmode=walking`;
+  acts.append(g); card.append(acts);
+  if (watchId != null) { const n = document.createElement('p'); n.className = 'note'; n.id = 'track'; n.textContent = 'Watching your position…'; card.append(n); }
+  else if (!shown) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Press Start walking to have it revealed when you arrive.'; card.append(n); }
+  if (w.altBack) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Solid line: the way there. Dotted line: a different way back.'; card.append(n); }
+  $('result').replaceChildren(card);
+}
+
+// ---------- tracking ----------
+function startWalking() {
+  if (!navigator.geolocation) return say('This browser cannot share your location.', true);
+  watchId = navigator.geolocation.watchPosition(onPos, e => { say('Location unavailable: ' + e.message, true); stopWalking(); }, {enableHighAccuracy: true, maximumAge: 5000});
+  renderCard();
+}
+function stopWalking() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  if (meMarker) { meMarker.remove(); meMarker = null; }
+  if (walk) renderCard();
+}
+function onPos(pos) {
+  const {latitude: la, longitude: lo} = pos.coords;
+  if (!meMarker) meMarker = L.marker([la, lo], {icon: icon('me', '', 18), interactive: false}).addTo(map);
+  else meMarker.setLatLng([la, lo]);
+  if (!walk) return;
+  const d = hav(la, lo, walk.dest.lat, walk.dest.lng);
+  if (!walk.arrived && d <= ARRIVE_M + Math.min(pos.coords.accuracy || 0, 30)) {
+    walk.arrived = true; walk.revealed = true; drawWalk(false); renderCard();
+  }
+  const t = $('track');
+  if (t) t.textContent = walk.arrived ? 'You are there. Enjoy, then head home on the route.' : `About ${fmt(d)} to go, as the crow flies.`;
+}
+}
+</script>
+</body>
+</html>
