@@ -4,10 +4,12 @@ Pick a starting point, a round-trip distance and the kinds of places you like. T
 chooses one place at random from the Somerville Sights map (https://bit.ly/somesights)
 that you can walk to and back in about that distance, and draws the walking route.
 
-Live at https://erichaines.com/somewalk/
+Live at https://erichaines.com/somewalk/, shorter yet URL https://bit.ly/somewalk
 
 Bugs? Suggestions? Places I should add (or subtract, because they're gone)? Write me at
 [erich@acm.org](mailto:erich@acm.org)
+
+And if your like local maps, [here's my list](https://erichaines.com/lflmap.html#maps).
 
 ## How to use it
 
