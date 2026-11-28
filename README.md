@@ -19,7 +19,7 @@ Set the options in the left-hand panel (on a phone, below the map), then press
   name first (so "koi pond" finds the Koi pond), then Somerville streets and addresses;
   results outside Somerville are left out. If several match, pick one from the list.
   You can also drag the start marker on the map.
-- **Round trip:** the total distance to walk, in **Miles** or **Kilometres**.
+- **Round trip:** the total distance to walk, from half a mile to 8 miles.
 - **Kinds of places:** tick any of the map's 8 layers (**Select all** / **Clear**).
   Places that are no longer there (the map's tiny-dot icon, or names like GONE, REMOVED
   or DEMOLISHED) are left out unless you tick **Include places that are gone**.

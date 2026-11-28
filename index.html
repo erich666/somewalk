@@ -129,11 +129,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 
     <fieldset class="grp">
       <legend class="dist"><span>Round trip</span> <output id="distOut" for="dist">2 mi</output></legend>
-      <input type="range" id="dist" min="0.5" max="8" step="0.25" value="2" aria-label="Round trip distance">
-      <div class="seg" style="margin-top:6px" role="radiogroup" aria-label="Units">
-        <label><input type="radio" name="unit" value="mi" checked>Miles</label>
-        <label><input type="radio" name="unit" value="km">Kilometres</label>
-      </div>
+      <input type="range" id="dist" min="0.5" max="8" step="0.25" value="2" aria-label="Round trip distance in miles">
     </fieldset>
 
     <fieldset class="grp">
@@ -323,11 +319,10 @@ $('searchForm').onsubmit = async e => {
 };
 
 // ---------- settings ----------
-const unit = () => document.querySelector('input[name=unit]:checked').value;
 const mode = () => document.querySelector('input[name=mode]:checked').value;
-const fmt = m => unit() === 'mi' ? (m / MI).toFixed(m < 1600 ? 2 : 1) + ' mi' : (m / 1000).toFixed(1) + ' km';
-const targetM = () => +$('dist').value * (unit() === 'mi' ? MI : 1000);
-function showDist() { $('distOut').textContent = $('dist').value + (unit() === 'mi' ? ' mi' : ' km'); }
+const fmt = m => (m / MI).toFixed(m < 1600 ? 2 : 1) + ' mi';
+const targetM = () => +$('dist').value * MI;
+function showDist() { $('distOut').textContent = $('dist').value + ' mi'; }
 
 const savedCats = store.get('cats', null);
 $('cats').innerHTML = DATA.categories.map((c, i) => {
@@ -343,16 +338,10 @@ $('all').onclick = () => { catBoxes().forEach(b => b.checked = true); saveCats()
 $('none').onclick = () => { catBoxes().forEach(b => b.checked = false); saveCats(); };
 
 const radios = (name, v) => document.querySelectorAll(`input[name=${name}]`).forEach(r => r.checked = r.value === v);
-radios('unit', store.get('unit', 'mi')); radios('mode', store.get('mode', 'full')); radios('back', store.get('back', 'alt'));
+radios('mode', store.get('mode', 'full')); radios('back', store.get('back', 'alt'));
 $('dist').value = store.get('dist', 2); $('gone').checked = store.get('gone', false);
 showDist(); $('modeHint').textContent = HINTS[mode()];
 $('dist').oninput = () => { showDist(); store.set('dist', +$('dist').value); };
-document.querySelectorAll('input[name=unit]').forEach(r => r.onchange = () => {
-  store.set('unit', unit());
-  $('dist').max = unit() === 'mi' ? 8 : 13;
-  showDist(); if (walk) renderCard();
-});
-$('dist').max = unit() === 'mi' ? 8 : 13;
 document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { store.set('mode', mode()); $('modeHint').textContent = HINTS[mode()]; if (walk) { walk.revealed = mode() === 'full'; drawWalk(false); renderCard(); } });
 document.querySelectorAll('input[name=back]').forEach(r => r.onchange = () => store.set('back', document.querySelector('input[name=back]:checked').value));
 radios('along', String(store.get('along', 0)));
