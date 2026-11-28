@@ -75,6 +75,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .pics{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:4px 0 12px}
 .pics img{height:150px;width:auto;border-radius:8px;scroll-snap-align:start;flex:none;background:var(--line)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.gm-label{margin-top:14px!important;margin-bottom:6px!important}
+.gm{display:flex;gap:8px}
+.gm .btn{flex:1;white-space:nowrap;padding:0 10px}
 .acts .primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .note{font-size:13px;color:var(--muted);margin-top:10px}
 .credits{font-size:12px;color:var(--muted);margin-top:26px;line-height:1.5}
@@ -556,6 +559,37 @@ function drawWalk(fit) {
 const sightShown = s => mode() === 'full' || walk.revealed || s.reached;
 const sightLabel = (s, k) => sightShown(s) ? s.p.n : mode() === 'cat' ? DATA.categories[s.p.c].name : `Sight ${k + 1}`;
 
+// A round-trip Google Maps link. Google takes only a list of stops (up to 9), not a drawn
+// route. With withPath false the stops are just the sights and the destination; with it,
+// the spare stops go to evenly spaced points along our path to hold Google to its streets.
+function googleLink(w, withPath) {
+  const path = w.out.geometry.coordinates.concat(w.back.geometry.coordinates);
+  const xy = lineXY(path), cum = [0];
+  for (let k = 1; k < xy.length; k++) cum.push(cum[k - 1] + Math.hypot(xy[k][0] - xy[k - 1][0], xy[k][1] - xy[k - 1][1]));
+  const total = cum[cum.length - 1];
+  const pointAt = s => {
+    let k = cum.findIndex(c => c >= s); if (k < 1) k = 1;
+    const t = (s - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1);
+    return [path[k - 1][1] + t * (path[k][1] - path[k - 1][1]), path[k - 1][0] + t * (path[k][0] - path[k - 1][0])];
+  };
+  const stops = w.sights.map(s => ({at: s.at, ll: [s.p.la, s.p.lo]})).concat({at: w.outLen, ll: [w.dest.lat, w.dest.lng]});
+  const spare = withPath ? 9 - stops.length : 0, gap = 200;                             // keep route points away from stops and the start
+  // Evenly spaced spots first, then the ones halfway between, until the 9 stops are used.
+  const spots = [];
+  for (let j = 1; j <= spare; j++) spots.push(j / (spare + 1));
+  if (spare > 0) for (let j = 0; j <= spare; j++) spots.push((j + 0.5) / (spare + 1));
+  for (const f of spots) {
+    if (stops.length >= 9) break;
+    const s = f * total;
+    if (s < gap || total - s < gap || stops.some(o => Math.abs(o.at - s) < gap)) continue;
+    stops.push({at: s, ll: pointAt(s)});
+  }
+  stops.sort((a, b) => a.at - b.at);
+  const wp = stops.map(o => `${o.ll[0].toFixed(6)},${o.ll[1].toFixed(6)}`).join('|');
+  return `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${start.lat},${start.lng}` +
+    `&waypoints=${encodeURIComponent(wp)}&travelmode=walking`;
+}
+
 // ---------- the card ----------
 function linkify(el, text) {
   const re = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
@@ -631,14 +665,7 @@ function renderCard() {
   btn('Another place', findWalk);
   // Peek shows the place in Category only and Mystery modes; press again to hide it.
   if (md !== 'full' && !w.arrived) btn(shown ? 'Hide again' : 'Peek', () => { w.revealed = !w.revealed; drawWalk(false); renderCard(); });
-  const g = document.createElement('a'); g.className = 'btn'; g.target = '_blank'; g.rel = 'noopener'; g.textContent = 'Open in Google Maps';
-  g.href = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${w.dest.lat},${w.dest.lng}&travelmode=walking`;
-  if (w.sights.length) {   // a round trip through the sights, in order (Google takes up to 9 stops)
-    const out = w.sights.filter(s => s.at <= w.outLen + 30), back = w.sights.filter(s => s.at > w.outLen + 30);
-    const stops = out.map(s => `${s.p.la},${s.p.lo}`).concat(`${w.dest.lat},${w.dest.lng}`, back.map(s => `${s.p.la},${s.p.lo}`));
-    g.href = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${start.lat},${start.lng}&waypoints=${encodeURIComponent(stops.join('|'))}&travelmode=walking`;
-  }
-  acts.append(g); card.append(acts);
+  card.append(acts);
   if (watchId != null) { const n = document.createElement('p'); n.className = 'note'; n.id = 'track'; n.textContent = 'Watching your position…'; card.append(n); }
   else if (!shown) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Press Start walking to have it revealed when you arrive.'; card.append(n); }
   if (w.altBack) {
@@ -650,6 +677,15 @@ function renderCard() {
     const n = document.createElement('p'); n.className = 'note';
     n.textContent = 'There is no sensible different way back from here, so you return the same way.'; card.append(n);
   }
+  // Google Maps: "stops" lists only the places; "path" adds points along our route.
+  const gl = document.createElement('p'); gl.className = 'note gm-label'; gl.textContent = 'Open in Google Maps:';
+  const gm = document.createElement('div'); gm.className = 'gm';
+  [['Show stops', false, 'Just the places to visit, in order. Google picks its own streets.'],
+   ['Show path', true, 'Adds points along this route so Google follows the same streets.']].forEach(([label, path, tip]) => {
+    const a = document.createElement('a'); a.className = 'btn'; a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = label; a.title = tip; a.href = googleLink(w, path); gm.append(a);
+  });
+  card.append(gl, gm);
   $('result').replaceChildren(card);
 }
 
