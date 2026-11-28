@@ -6,6 +6,9 @@ that you can walk to and back in about that distance, and draws the walking rout
 
 Live at https://erichaines.com/somewalk/
 
+Bugs? Suggestions? Places I should add (or subtract, because they're gone)? Write me at
+[erich@acm.org](mailto:erich@acm.org)
+
 ## How to use it
 
 Set the options in the left-hand panel (on a phone, below the map), then press
