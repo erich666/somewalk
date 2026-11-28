@@ -82,6 +82,15 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
   border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);font:800 18px Archivo,sans-serif;color:#17181c}
 .pin i{transform:rotate(45deg);font-style:normal}
+.num{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:grid;place-items:center;font:800 13px Archivo,sans-serif;color:#fff}
+.num.done{outline:3px solid #0f9d58}
+.along{margin:6px 0 12px;padding:0;list-style:none;display:grid;gap:6px}
+.along li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start}
+.along .num{box-shadow:none;border:0}
+.along summary{cursor:pointer;font-weight:600}
+.along small{display:block;color:var(--muted);font-size:13px}
+.along details p{margin:6px 0 0;font-size:15px}
+.along img{max-width:100%;height:auto;max-height:160px;border-radius:8px;margin-top:6px}
 .me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
 .home{width:20px;height:20px;border-radius:5px;background:var(--ink);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 @media (prefers-reduced-motion:no-preference){.card{animation:rise .35s ease-out}@keyframes rise{from{opacity:0;transform:translateY(8px)}}}
@@ -146,9 +155,23 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
     <fieldset class="grp">
       <legend>Way back</legend>
       <div class="seg" role="radiogroup" aria-label="Way back">
-        <label><input type="radio" name="back" value="alt" checked>A different way if there is one</label>
+        <label><input type="radio" name="back" value="alt" checked>A different way</label>
         <label><input type="radio" name="back" value="same">The same way</label>
       </div>
+      <p class="hint">A different way back can make the walk a little longer than you asked for.</p>
+    </fieldset>
+
+    <fieldset class="grp">
+      <legend>Sights along the way</legend>
+      <div class="seg" role="radiogroup" aria-label="Sights along the way">
+        <label><input type="radio" name="along" value="0" checked>None</label>
+        <label><input type="radio" name="along" value="1">1</label>
+        <label><input type="radio" name="along" value="2">2</label>
+        <label><input type="radio" name="along" value="3">3</label>
+        <label><input type="radio" name="along" value="4">4</label>
+        <label><input type="radio" name="along" value="5">5</label>
+      </div>
+      <p class="hint">Other places of your chosen kinds that the route passes, numbered in the order you reach them.</p>
     </fieldset>
 
     <button type="button" class="go" id="go">Find me a walk</button>
@@ -330,6 +353,9 @@ document.querySelectorAll('input[name=unit]').forEach(r => r.onchange = () => {
 $('dist').max = unit() === 'mi' ? 8 : 13;
 document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { store.set('mode', mode()); $('modeHint').textContent = HINTS[mode()]; if (walk) { walk.revealed = mode() === 'full'; drawWalk(false); renderCard(); } });
 document.querySelectorAll('input[name=back]').forEach(r => r.onchange = () => store.set('back', document.querySelector('input[name=back]:checked').value));
+radios('along', String(store.get('along', 0)));
+const alongN = () => +document.querySelector('input[name=along]:checked').value;
+document.querySelectorAll('input[name=along]').forEach(r => r.onchange = () => store.set('along', alongN()));
 $('gone').onchange = () => store.set('gone', $('gone').checked);
 
 // ---------- helpers ----------
@@ -349,6 +375,94 @@ async function getJSON(url) {
 }
 const ll = p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`;
 
+// ---------- route geometry (flat metres around the start; fine at city scale) ----------
+const M_LAT = 111320;
+const toXY = (lat, lng) => [(lng - start.lng) * M_LAT * Math.cos(start.lat * Math.PI / 180), (lat - start.lat) * M_LAT];
+const lineXY = coords => coords.map(c => toXY(c[1], c[0]));            // GeoJSON [lng,lat] -> [x,y]
+// Distance from point p to a polyline, and how far along the line its nearest point is.
+function nearLine(p, xy) {
+  let best = Infinity, at = 0, run = 0;
+  for (let k = 1; k < xy.length; k++) {
+    const [ax, ay] = xy[k - 1], [bx, by] = xy[k], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2)) : 0;
+    const d = Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy), seg = Math.sqrt(L2);
+    if (d < best) { best = d; at = run + t * seg; }
+    run += seg;
+  }
+  return {d: best, at};
+}
+// Share of path b (by length) that runs within 25 m of path a.
+function overlap(aXY, bXY) {
+  let same = 0, all = 0;
+  for (let k = 1; k < bXY.length; k++) {
+    const s = Math.hypot(bXY[k][0] - bXY[k - 1][0], bXY[k][1] - bXY[k - 1][1]);
+    const mid = [(bXY[k][0] + bXY[k - 1][0]) / 2, (bXY[k][1] + bXY[k - 1][1]) / 2];
+    if (nearLine(mid, aXY).d < 25) same += s;
+    all += s;
+  }
+  return all ? same / all : 1;
+}
+
+// A way back that shares as little as possible with the way out. First OSRM's own
+// alternatives; if those mostly retrace the way out, route home through a point off to
+// one side of the straight line, trying both sides and two distances.
+async function wayBack(out, alts, dest) {
+  const outXY = lineXY(out.geometry.coordinates);
+  const score = r => r.ov + 0.6 * Math.max(0, r.route.distance / out.distance - 1);
+  const tried = alts.map(a => {
+    const route = {...a, geometry: {...a.geometry, coordinates: a.geometry.coordinates.slice().reverse()}};
+    return {route, ov: overlap(outXY, lineXY(route.geometry.coordinates))};
+  }).filter(r => r.route.distance <= out.distance * 1.5);
+  const good = () => tried.some(r => r.ov <= 0.25 && r.route.distance <= out.distance * 1.35);
+  if (!good()) {
+    const [dx, dy] = toXY(dest.lat, dest.lng), D = Math.hypot(dx, dy) || 1;
+    const nx = -dy / D, ny = dx / D;                                      // unit vector across the line
+    const tryVia = async k => {
+      const vx = dx / 2 + nx * k * D, vy = dy / 2 + ny * k * D;
+      const via = {lat: start.lat + vy / M_LAT, lng: start.lng + vx / (M_LAT * Math.cos(start.lat * Math.PI / 180))};
+      try {
+        const r = await getJSON(`${OSRM}/route/v1/foot/${ll(dest)};${ll(via)};${ll(start)}?overview=full&geometries=geojson`);
+        const route = r.routes[0];
+        if (route.distance <= out.distance * 1.6) tried.push({route, ov: overlap(outXY, lineXY(route.geometry.coordinates))});
+      } catch {}
+    };
+    await Promise.all([0.3, -0.3].map(tryVia));                          // both sides at once
+    if (!good()) await Promise.all([0.5, -0.5].map(tryVia));             // then a little wider
+  }
+  const best = tried.sort((a, b) => score(a) - score(b))[0];
+  return best && best.ov < 0.85 ? best : null;
+}
+
+// Up to n other places, of the chosen kinds, within a short distance of the walking path,
+// spread out along it and returned in walking order.
+function sightsAlong(n, path, cats, skip) {
+  if (!n) return [];
+  const xy = lineXY(path);
+  const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs) - 80, Math.max(...xs) + 80, Math.min(...ys) - 80, Math.max(...ys) + 80];
+  let total = 0;
+  for (let k = 1; k < xy.length; k++) total += Math.hypot(xy[k][0] - xy[k - 1][0], xy[k][1] - xy[k - 1][1]);
+  const near = [];
+  DATA.places.forEach((p, i) => {
+    if (i === skip || !cats.has(p.c) || (p.g && !$('gone').checked)) return;
+    const q = toXY(p.la, p.lo);
+    if (q[0] < x0 || q[0] > x1 || q[1] < y0 || q[1] > y1 || Math.hypot(q[0], q[1]) < 60) return;
+    const r = nearLine(q, xy);
+    if (r.d <= 70) near.push({p, i, d: r.d, at: r.at});
+  });
+  let pool = near.filter(o => o.d <= 35);
+  if (pool.length < n) pool = near;                                       // widen if the route is quiet
+  const chosen = [];
+  for (let k = 0; k < n && pool.length; k++) {
+    const target = (k + 0.5) / n * total;
+    pool.sort((a, b) => (Math.abs(a.at - target) + 4 * a.d) - (Math.abs(b.at - target) + 4 * b.d));
+    const o = pool.shift();
+    chosen.push(o);
+    pool = pool.filter(x => x.i !== o.i && Math.abs(x.at - o.at) > 50);  // keep them apart
+  }
+  return chosen.sort((a, b) => a.at - b.at).map(o => ({p: o.p, i: o.i, at: o.at, reached: false}));
+}
+
 // ---------- choosing a walk ----------
 $('go').onclick = findWalk;
 async function findWalk() {
@@ -359,46 +473,57 @@ async function findWalk() {
   const pool = DATA.places.map((p, i) => ({p, i, d: hav(start.lat, start.lng, p.la, p.lo)}))
     .filter(o => cats.has(o.p.c) && ($('gone').checked || !o.p.g));
   if (!pool.length) return say('No places in those categories.', true);
-  // Walking paths run about 1.1 to 1.5 times the straight-line distance in a street grid.
-  let cand = pool.filter(o => o.d >= half / 1.7 && o.d <= half * 1.02);
-  if (!cand.length) {
-    const near = pool.reduce((a, b) => Math.abs(b.d - half / 1.25) < Math.abs(a.d - half / 1.25) ? b : a);
-    cand = [near];
-  }
+  // Walking paths run about 1.1 to 1.5 times the straight-line distance in a street grid,
+  // so try places in that ring first, then a wider one.
+  const ring = (lo, hi) => pool.filter(o => o.d >= half / lo && o.d <= half / hi);
+  let cand = ring(1.5, 1.08);
+  if (cand.length < 4) cand = ring(1.8, 1.0);
+  if (!cand.length) cand = [pool.reduce((a, b) => Math.abs(b.d - half / 1.25) < Math.abs(a.d - half / 1.25) ? b : a)];
   const fresh = shuffle(cand.filter(o => !recent.includes(o.i))), stale = shuffle(cand.filter(o => recent.includes(o.i)));
-  cand = fresh.concat(stale).slice(0, 90);
-  $('go').disabled = true; say('Measuring walking distances…');
+  cand = fresh.concat(stale).slice(0, 8);
+  $('go').disabled = true; say('Finding a place…');
   try {
-    const coords = [ll(start)].concat(cand.map(o => `${o.p.lo},${o.p.la}`)).join(';');
-    const t = await getJSON(`${OSRM}/table/v1/foot/${coords}?sources=0&annotations=distance,duration`);
-    cand.forEach((o, k) => { o.w = t.distances[0][k + 1]; });
-    const usable = cand.filter(o => o.w != null);
-    if (!usable.length) throw new Error('no walking route found from here');
-    const good = usable.filter(o => Math.abs(o.w - half) <= TOL * half);
-    const pick = good.length ? (good.find(o => !recent.includes(o.i)) || good[0])
-      : usable.reduce((a, b) => Math.abs(b.w - half) < Math.abs(a.w - half) ? b : a);
-    say('Drawing the route…');
-    await buildWalk(pick, !good.length);
+    // Route to candidates one at a time until one is the right distance. (OSRM's table
+    // service would measure them all at once, but it is throttled to ~10 s per request.)
+    let best = null;
+    for (const o of cand) {
+      let r;
+      try { r = await getJSON(`${OSRM}/route/v1/foot/${ll(start)};${o.p.lo},${o.p.la}?overview=full&geometries=geojson&alternatives=3`); }
+      catch { continue; }
+      const miss = Math.abs(r.routes[0].distance - half);
+      if (!best || miss < best.miss) best = {o, r, miss};
+      if (miss <= TOL * half) break;
+    }
+    if (!best) throw new Error('no walking route found from here');
+    await buildWalk(best.o, best.miss > TOL * half, best.r);
     say('');
   } catch (e) {
     say('Could not plan a walk: ' + e.message + '. Try again in a moment.', true);
   } finally { $('go').disabled = false; }
 }
 
-async function buildWalk(o, approx) {
+async function buildWalk(o, approx, r) {
   const dest = {lat: o.p.la, lng: o.p.lo};
   const wantAlt = document.querySelector('input[name=back]:checked').value === 'alt';
-  const r = await getJSON(`${OSRM}/route/v1/foot/${ll(start)};${ll(dest)}?overview=full&geometries=geojson&alternatives=${wantAlt ? 3 : 'false'}`);
   const out = r.routes[0];
-  let back = out, altBack = false;
-  if (wantAlt && r.routes.length > 1) {
-    const alt = r.routes.slice(1).find(a => a.distance <= out.distance * 1.35);
-    if (alt) { back = alt; altBack = true; }
+  // The way back, always stored in walking order (destination to start).
+  let back = {...out, geometry: {...out.geometry, coordinates: out.geometry.coordinates.slice().reverse()}}, altBack = false, ov = 1;
+  if (wantAlt) {
+    say('Looking for a different way back…');
+    const b = await wayBack(out, r.routes.slice(1), dest);
+    if (b) { back = b.route; altBack = true; ov = b.ov; }
   }
+  const cats = new Set(catBoxes().filter(b => b.checked).map(b => +b.value));
+  const path = out.geometry.coordinates.concat(altBack ? back.geometry.coordinates : []);
+  const sights = sightsAlong(alongN(), path, cats, o.i);
+  const oxy = lineXY(out.geometry.coordinates);
+  let outLen = 0;
+  for (let k = 1; k < oxy.length; k++) outLen += Math.hypot(oxy[k][0] - oxy[k - 1][0], oxy[k][1] - oxy[k - 1][1]);
   recent = [o.i].concat(recent.filter(i => i !== o.i)).slice(0, 25);
   store.set('recent', recent);
   stopWalking();
-  walk = {i: o.i, p: o.p, dest, out, back, altBack, approx, revealed: mode() === 'full', arrived: false};
+  walk = {i: o.i, p: o.p, dest, out, back, altBack, ov, approx, sights, outLen, wanted: alongN(), wantAlt,
+    revealed: mode() === 'full', arrived: false};
   drawWalk(true); renderCard();
   if (innerWidth <= 760) $('map').scrollIntoView({behavior: 'smooth'});
 }
@@ -420,8 +545,16 @@ function drawWalk(fit) {
   if (shown && mode() !== 'full') m.bindTooltip(txt(walk.p.n), {permanent: true, direction: 'top', offset: [0, -40]});
   else if (shown) m.bindTooltip(txt(walk.p.n));
   else if (mode() === 'cat') m.bindTooltip(txt(cat), {permanent: true, direction: 'top', offset: [0, -40]});
+  walk.sights.forEach((s, k) => {
+    const c = sightShown(s) || mode() === 'cat' ? COLORS[s.p.c % COLORS.length] : '#f4b400';
+    const sm = L.marker([s.p.la, s.p.lo], {icon: L.divIcon({className: '', html: `<div class="num${s.reached ? ' done' : ''}" style="background:${c}">${k + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13]})}).addTo(layer);
+    sm.bindTooltip(txt(sightLabel(s, k)));
+  });
   if (fit) map.fitBounds(outLine.getBounds().extend([start.lat, start.lng]), {padding: [40, 40]});
 }
+
+const sightShown = s => mode() === 'full' || walk.revealed || s.reached;
+const sightLabel = (s, k) => sightShown(s) ? s.p.n : mode() === 'cat' ? DATA.categories[s.p.c].name : `Sight ${k + 1}`;
 
 // ---------- the card ----------
 function linkify(el, text) {
@@ -446,7 +579,9 @@ function renderCard() {
   const h = document.createElement('h2');
   h.textContent = shown ? w.p.n : md === 'cat' ? `Somewhere in ${cat}` : 'Somewhere out there';
   const st = document.createElement('div'); st.className = 'stats';
-  st.innerHTML = `<div><b>${fmt(total)}</b><span>round trip</span></div><div><b>${mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min'}</b><span>walking</span></div><div><b>${fmt(w.out.distance)}</b><span>each way</span></div>`;
+  st.innerHTML = `<div><b>${fmt(total)}</b><span>round trip</span></div><div><b>${mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min'}</b><span>walking</span></div>` +
+    (w.altBack ? `<div><b>${fmt(w.out.distance)}</b><span>there</span></div><div><b>${fmt(w.back.distance)}</b><span>back</span></div>`
+      : `<div><b>${fmt(w.out.distance)}</b><span>each way</span></div>`);
   card.append(kick, h, st);
   if (w.approx) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Nothing matched your distance closely, so this is the nearest fit.'; card.append(n); }
   if (shown) {
@@ -461,6 +596,35 @@ function renderCard() {
     card.append(more);
     if (w.p.g) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'The map marks this one as gone, so there may be nothing left to see.'; card.append(n); }
   }
+  if (w.sights.length) {
+    const hd = document.createElement('h3'); hd.style.cssText = 'font-size:17px;margin:14px 0 4px';
+    hd.textContent = 'Along the way';
+    const ol = document.createElement('ol'); ol.className = 'along';
+    w.sights.forEach((s, k) => {
+      const li = document.createElement('li'), shownS = sightShown(s);
+      const c = shownS || md === 'cat' ? COLORS[s.p.c % COLORS.length] : '#f4b400';
+      li.innerHTML = `<span class="num${s.reached ? ' done' : ''}" style="background:${c}">${k + 1}</span>`;
+      const body = document.createElement(shownS ? 'details' : 'div');
+      const sum = document.createElement(shownS ? 'summary' : 'span'); sum.textContent = sightLabel(s, k);
+      if (!shownS) sum.style.fontWeight = '600';
+      const where = document.createElement('small');
+      where.textContent = `${fmt(s.at)} into the walk, ${s.at > w.outLen + 30 ? 'on the way back' : 'on the way there'}` +
+        (shownS ? ' · ' + DATA.categories[s.p.c].name : '') + (s.reached ? ' · visited' : '');
+      body.append(sum);
+      if (shownS) {
+        if (s.p.ph) { const im = new Image(); im.alt = s.p.n; im.loading = 'lazy'; im.src = s.p.ph; im.onerror = () => im.remove(); body.append(im); }
+        s.p.t.slice(0, 3).forEach(t => { const p = document.createElement('p'); linkify(p, t); body.append(p); });
+      }
+      const wrap = document.createElement('div'); wrap.append(body, where);
+      li.append(wrap); ol.append(li);
+    });
+    card.append(hd, ol);
+  }
+  if (w.wanted > w.sights.length) {
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = w.sights.length ? `Only ${w.sights.length} of your chosen kinds of places are along this route.` : 'None of your chosen kinds of places are along this route.';
+    card.append(n);
+  }
   const acts = document.createElement('div'); acts.className = 'acts';
   const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; if (cls) b.className = cls; acts.append(b); return b; };
   btn(watchId == null ? 'Start walking' : 'Stop tracking', () => watchId == null ? startWalking() : stopWalking(), 'primary');
@@ -469,10 +633,23 @@ function renderCard() {
   if (md !== 'full' && !w.arrived) btn(shown ? 'Hide again' : 'Peek', () => { w.revealed = !w.revealed; drawWalk(false); renderCard(); });
   const g = document.createElement('a'); g.className = 'btn'; g.target = '_blank'; g.rel = 'noopener'; g.textContent = 'Open in Google Maps';
   g.href = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${w.dest.lat},${w.dest.lng}&travelmode=walking`;
+  if (w.sights.length) {   // a round trip through the sights, in order (Google takes up to 9 stops)
+    const out = w.sights.filter(s => s.at <= w.outLen + 30), back = w.sights.filter(s => s.at > w.outLen + 30);
+    const stops = out.map(s => `${s.p.la},${s.p.lo}`).concat(`${w.dest.lat},${w.dest.lng}`, back.map(s => `${s.p.la},${s.p.lo}`));
+    g.href = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${start.lat},${start.lng}&waypoints=${encodeURIComponent(stops.join('|'))}&travelmode=walking`;
+  }
   acts.append(g); card.append(acts);
   if (watchId != null) { const n = document.createElement('p'); n.className = 'note'; n.id = 'track'; n.textContent = 'Watching your position…'; card.append(n); }
   else if (!shown) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Press Start walking to have it revealed when you arrive.'; card.append(n); }
-  if (w.altBack) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Solid line: the way there. Dotted line: a different way back.'; card.append(n); }
+  if (w.altBack) {
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = 'Solid line: the way there. Dotted line: the way back' +
+      (w.ov > 0.3 ? `, which shares about ${Math.round(w.ov * 10) * 10}% of the way there.` : '.');
+    card.append(n);
+  } else if (w.wantAlt) {
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = 'There is no sensible different way back from here, so you return the same way.'; card.append(n);
+  }
   $('result').replaceChildren(card);
 }
 
@@ -493,6 +670,10 @@ function onPos(pos) {
   if (!meMarker) meMarker = L.marker([la, lo], {icon: icon('me', '', 18), interactive: false}).addTo(map);
   else meMarker.setLatLng([la, lo]);
   if (!walk) return;
+  const reach = ARRIVE_M + Math.min(pos.coords.accuracy || 0, 30);
+  let hit = false;
+  walk.sights.forEach(s => { if (!s.reached && hav(la, lo, s.p.la, s.p.lo) <= reach) { s.reached = true; hit = true; } });
+  if (hit) { drawWalk(false); renderCard(); }
   const d = hav(la, lo, walk.dest.lat, walk.dest.lng);
   if (!walk.arrived && d <= ARRIVE_M + Math.min(pos.coords.accuracy || 0, 30)) {
     walk.arrived = true; walk.revealed = true; drawWalk(false); renderCard();
