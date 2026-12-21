@@ -58,6 +58,7 @@ destinations are avoided so you see new places.
 ## Files
 
 - `index.html`: the app.
+- `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`: the walking icon for browser tabs and phone home screens.
 - `places.js`: the places, made from the map by `build_places.py`.
 - `photos/`: one small photo per place (about 78 MB). **Not in this repository**:
   run `python build_places.py --photos` to create it. Without it the app works but
